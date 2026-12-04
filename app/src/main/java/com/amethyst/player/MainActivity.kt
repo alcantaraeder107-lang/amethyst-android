@@ -13,6 +13,7 @@ import com.amethyst.player.audio.PlaybackEngine
 
 /**
  * Minimal diagnostic screen for the first local audio playback tests.
+ * The playback engine is retained across configuration changes (such as rotation).
  */
 class MainActivity : ComponentActivity() {
     private var playbackEngine: PlaybackEngine? = null
@@ -45,11 +46,15 @@ class MainActivity : ComponentActivity() {
             setPadding(24, 24, 24, 24)
         }
 
-        val engine = Media3PlaybackEngine(applicationContext)
-        engine.setEventListener { message ->
-            runOnUiThread { status.text = message }
+        // Reuse the existing player after a rotation instead of creating a new one.
+        playbackEngine = lastCustomNonConfigurationInstance as? PlaybackEngine
+            ?: Media3PlaybackEngine(applicationContext)
+
+        playbackEngine?.setEventListener { message ->
+            runOnUiThread {
+                if (::status.isInitialized) status.text = message
+            }
         }
-        playbackEngine = engine
 
         val choose = Button(this).apply {
             text = "Selecionar áudio"
@@ -90,8 +95,17 @@ class MainActivity : ComponentActivity() {
         setContentView(layout)
     }
 
+    /**
+     * Keep the ExoPlayer-backed engine alive when Android recreates this Activity
+     * for a configuration change, including portrait/landscape rotation.
+     */
+    override fun onRetainCustomNonConfigurationInstance(): Any? = playbackEngine
+
     override fun onDestroy() {
-        playbackEngine?.release()
+        // Rotation destroys the old Activity, but must not release the retained player.
+        if (!isChangingConfigurations) {
+            playbackEngine?.release()
+        }
         playbackEngine = null
         super.onDestroy()
     }
