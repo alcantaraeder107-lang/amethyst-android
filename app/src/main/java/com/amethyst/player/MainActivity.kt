@@ -12,8 +12,7 @@ import com.amethyst.player.audio.Media3PlaybackEngine
 import com.amethyst.player.audio.PlaybackEngine
 
 /**
- * Minimal first-run screen for testing local audio playback.
- * UI depends on PlaybackEngine, not directly on the Media3 implementation.
+ * Minimal diagnostic screen for the first local audio playback tests.
  */
 class MainActivity : ComponentActivity() {
     private var playbackEngine: PlaybackEngine? = null
@@ -38,7 +37,6 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        playbackEngine = Media3PlaybackEngine(applicationContext)
 
         status = TextView(this).apply {
             text = "AMETHYST\nSelecione um arquivo de áudio."
@@ -46,6 +44,12 @@ class MainActivity : ComponentActivity() {
             gravity = Gravity.CENTER
             setPadding(24, 24, 24, 24)
         }
+
+        val engine = Media3PlaybackEngine(applicationContext)
+        engine.setEventListener { message ->
+            runOnUiThread { status.text = message }
+        }
+        playbackEngine = engine
 
         val choose = Button(this).apply {
             text = "Selecionar áudio"
@@ -55,14 +59,14 @@ class MainActivity : ComponentActivity() {
             text = "Reproduzir"
             setOnClickListener {
                 playbackEngine?.play()
-                status.text = "Reprodução iniciada."
+                status.text = "Solicitando reprodução..."
             }
         }
         val pause = Button(this).apply {
             text = "Pausar"
             setOnClickListener {
                 playbackEngine?.pause()
-                status.text = "Reprodução pausada."
+                status.text = "Solicitando pausa..."
             }
         }
         val stop = Button(this).apply {
