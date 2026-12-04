@@ -1,59 +1,87 @@
 package com.amethyst.player.audio
 
+import android.content.ComponentName
 import android.content.Context
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
-import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionToken
+import com.google.common.util.concurrent.ListenableFuture
+import java.util.concurrent.Executor
 
 /**
- * Media3 playback adapter with detailed state diagnostics.
- * No claim of bit-perfect or guaranteed high-resolution output is made.
+ * Activity-side adapter. All commands are sent through MediaController to the
+ * one ExoPlayer owned by PlaybackService, never to an Activity-owned player.
  */
 class Media3PlaybackEngine(context: Context) : PlaybackEngine {
-    private val player = ExoPlayer.Builder(context.applicationContext).build()
+    private val appContext = context.applicationContext
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val mainExecutor = Executor { command -> mainHandler.post(command) }
+    private var controllerFuture: ListenableFuture<MediaController>? = null
+    private var controller: MediaController? = null
     private var eventListener: ((String) -> Unit)? = null
+    private var pendingUri: Uri? = null
+    private var pendingPlay = false
+    private var released = false
 
     init {
-        player.addListener(object : Player.Listener {
-            override fun onPlaybackStateChanged(playbackState: Int) {
-                report("STATE_CHANGED: ${stateName(playbackState)}")
+        val token = SessionToken(
+            appContext,
+            ComponentName(appContext, PlaybackService::class.java)
+        )
+        controllerFuture = MediaController.Builder(appContext, token).buildAsync()
+        controllerFuture?.addListener({
+            try {
+                val connected = controllerFuture?.get()
+                if (released || connected == null) {
+                    connected?.release()
+                    return@addListener
+                }
+                controller = connected
+                connected.addListener(playerListener)
+                report("MEDIA_SESSION_CONNECTED")
+                pendingUri?.let {
+                    connected.setMediaItem(MediaItem.fromUri(it))
+                    connected.prepare()
+                    pendingUri = null
+                }
+                if (pendingPlay) {
+                    connected.play()
+                    pendingPlay = false
+                }
+            } catch (error: Exception) {
+                report("MEDIA_SESSION_ERROR: ${error.message ?: "falha de conexão"}")
+                Log.e(TAG, "Falha ao conectar ao PlaybackService", error)
             }
-
-            override fun onIsPlayingChanged(isPlaying: Boolean) {
-                report("IS_PLAYING_CHANGED: $isPlaying")
-            }
-
-            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
-                report("PLAY_WHEN_READY_CHANGED: value=$playWhenReady reason=${playWhenReadyReason(reason)}")
-            }
-
-            override fun onPlaybackSuppressionReasonChanged(playbackSuppressionReason: Int) {
-                report("SUPPRESSION_CHANGED: $playbackSuppressionReason")
-            }
-
-            override fun onPlayerError(error: PlaybackException) {
-                val message = "PLAYER_ERROR: ${error.errorCodeName} - ${error.message ?: "sem detalhes"}"
-                Log.e(TAG, message, error)
-                eventListener?.invoke(message)
-            }
-
-            override fun onEvents(player: Player, events: Player.Events) {
-                report(
-                    "SNAPSHOT: state=${stateName(player.playbackState)}, " +
-                        "playWhenReady=${player.playWhenReady}, isPlaying=${player.isPlaying}, " +
-                        "suppression=${player.playbackSuppressionReason}, " +
-                        "positionMs=${player.currentPosition}"
-                )
-            }
-        })
+        }, mainExecutor)
     }
 
-    private fun report(message: String) {
-        Log.i(TAG, message)
-        eventListener?.invoke(message)
+    private val playerListener = object : Player.Listener {
+        override fun onPlaybackStateChanged(playbackState: Int) {
+            report("STATE_CHANGED: ${stateName(playbackState)}")
+        }
+
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            report("IS_PLAYING_CHANGED: $isPlaying")
+        }
+
+        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            report("PLAY_WHEN_READY_CHANGED: value=$playWhenReady reason=$reason")
+        }
+
+        override fun onPlaybackSuppressionReasonChanged(playbackSuppressionReason: Int) {
+            report("SUPPRESSION_CHANGED: $playbackSuppressionReason")
+        }
+
+        override fun onPlayerError(error: PlaybackException) {
+            report("PLAYER_ERROR: ${error.errorCodeName} - ${error.message ?: "sem detalhes"}")
+            Log.e(TAG, "Erro do player", error)
+        }
     }
 
     private fun stateName(state: Int): String = when (state) {
@@ -64,13 +92,9 @@ class Media3PlaybackEngine(context: Context) : PlaybackEngine {
         else -> "UNKNOWN"
     }
 
-    private fun playWhenReadyReason(reason: Int): String = when (reason) {
-        Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST -> "USER_REQUEST"
-        Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS -> "AUDIO_FOCUS_LOSS"
-        Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY -> "AUDIO_BECOMING_NOISY"
-        Player.PLAY_WHEN_READY_CHANGE_REASON_REMOTE -> "REMOTE"
-        Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM -> "END_OF_MEDIA_ITEM"
-        else -> "OTHER($reason)"
+    private fun report(message: String) {
+        Log.i(TAG, message)
+        eventListener?.invoke(message)
     }
 
     override fun setEventListener(listener: (String) -> Unit) {
@@ -78,33 +102,53 @@ class Media3PlaybackEngine(context: Context) : PlaybackEngine {
     }
 
     override fun setMedia(uri: Uri) {
-        report("SET_MEDIA: URI selecionada")
-        player.setMediaItem(MediaItem.fromUri(uri))
-        player.prepare()
+        val activeController = controller
+        if (activeController == null) {
+            pendingUri = uri
+            report("MEDIA_SESSION_CONNECTING: áudio aguardando conexão")
+            return
+        }
+        activeController.setMediaItem(MediaItem.fromUri(uri))
+        activeController.prepare()
+        report("SET_MEDIA: URI enviada à sessão")
     }
 
     override fun play() {
+        val activeController = controller
+        if (activeController == null) {
+            pendingPlay = true
+            report("PLAY_QUEUED: aguardando MediaSession")
+            return
+        }
+        activeController.play()
         report("PLAY_REQUEST")
-        player.play()
     }
 
     override fun pause() {
+        pendingPlay = false
+        controller?.pause()
         report("PAUSE_REQUEST")
-        player.pause()
     }
 
     override fun stop() {
+        pendingPlay = false
+        pendingUri = null
+        controller?.stop()
         report("STOP_REQUEST")
-        player.stop()
     }
 
     override fun release() {
-        Log.i(TAG, "RELEASE_PLAYER")
-        player.release()
+        if (released) return
+        released = true
+        controller?.removeListener(playerListener)
+        controller = null
+        controllerFuture?.let { MediaController.releaseFuture(it) }
+        controllerFuture = null
         eventListener = null
+        Log.i(TAG, "MEDIA_CONTROLLER_RELEASED")
     }
 
     private companion object {
-        const val TAG = "AMETHYST_DIAG"
+        const val TAG = "AMETHYST_SESSION"
     }
 }

@@ -11,8 +11,8 @@ android {
         applicationId = "com.amethyst.player"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "0.1.1-diagnostic-10"
+        versionCode = 3
+        versionName = "0.1.2-background-11"
     }
 
     compileOptions {
@@ -28,4 +28,5 @@ android {
 dependencies {
     implementation("androidx.activity:activity-ktx:1.9.3")
     implementation("androidx.media3:media3-exoplayer:1.5.1")
+    implementation("androidx.media3:media3-session:1.5.1")
 }
