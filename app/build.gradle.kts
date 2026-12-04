@@ -11,8 +11,24 @@ android {
         applicationId = "com.amethyst.player"
         minSdk = 26
         targetSdk = 35
-        versionCode = 4
-        versionName = "0.1.3-audio-focus-12"
+        versionCode = 5
+        versionName = "0.1.4-persistent-signing-13"
+    }
+
+    signingConfigs {
+        create("release") {
+            storeFile = file("amethyst-upload.jks")
+            storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+            keyAlias = System.getenv("ANDROID_KEY_ALIAS")
+            keyPassword = System.getenv("ANDROID_KEY_PASSWORD")
+        }
+    }
+
+    buildTypes {
+        getByName("release") {
+            signingConfig = signingConfigs.getByName("release")
+            isMinifyEnabled = false
+        }
     }
 
     compileOptions {
