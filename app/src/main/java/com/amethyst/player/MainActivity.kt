@@ -8,15 +8,15 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.media3.common.MediaItem
-import androidx.media3.exoplayer.ExoPlayer
+import com.amethyst.player.audio.Media3PlaybackEngine
+import com.amethyst.player.audio.PlaybackEngine
 
 /**
  * Minimal first-run screen for testing local audio playback.
- * The production UI will be connected through a separate native API.
+ * UI depends on PlaybackEngine, not directly on the Media3 implementation.
  */
 class MainActivity : ComponentActivity() {
-    private var player: ExoPlayer? = null
+    private var playbackEngine: PlaybackEngine? = null
     private lateinit var status: TextView
 
     private val openAudio = registerForActivityResult(
@@ -31,16 +31,14 @@ class MainActivity : ComponentActivity() {
             } catch (_: SecurityException) {
                 // Some document providers do not support persistable grants.
             }
-            player?.setMediaItem(MediaItem.fromUri(uri))
-            player?.prepare()
+            playbackEngine?.setMedia(uri)
             status.text = "Arquivo carregado. Toque em Reproduzir."
         }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-
-        player = ExoPlayer.Builder(this).build()
+        playbackEngine = Media3PlaybackEngine(applicationContext)
 
         status = TextView(this).apply {
             text = "AMETHYST\nSelecione um arquivo de áudio."
@@ -56,21 +54,21 @@ class MainActivity : ComponentActivity() {
         val play = Button(this).apply {
             text = "Reproduzir"
             setOnClickListener {
-                player?.play()
+                playbackEngine?.play()
                 status.text = "Reprodução iniciada."
             }
         }
         val pause = Button(this).apply {
             text = "Pausar"
             setOnClickListener {
-                player?.pause()
+                playbackEngine?.pause()
                 status.text = "Reprodução pausada."
             }
         }
         val stop = Button(this).apply {
             text = "Parar"
             setOnClickListener {
-                player?.stop()
+                playbackEngine?.stop()
                 status.text = "Reprodução parada."
             }
         }
@@ -89,8 +87,8 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
-        player?.release()
-        player = null
+        playbackEngine?.release()
+        playbackEngine = null
         super.onDestroy()
     }
 }
