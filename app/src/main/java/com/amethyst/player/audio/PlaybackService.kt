@@ -1,12 +1,14 @@
 package com.amethyst.player.audio
 
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 
 /**
  * Owns the single playback engine independently from the Activity lifecycle.
- * Media3 promotes this service to a foreground service during active playback.
+ * Media3 manages audio focus and noisy-output transitions for music playback.
  */
 class PlaybackService : MediaSessionService() {
     private lateinit var player: ExoPlayer
@@ -14,7 +16,20 @@ class PlaybackService : MediaSessionService() {
 
     override fun onCreate() {
         super.onCreate()
-        player = ExoPlayer.Builder(this).build()
+
+        player = ExoPlayer.Builder(this).build().apply {
+            val musicAudioAttributes = AudioAttributes.Builder()
+                .setUsage(C.USAGE_MEDIA)
+                .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+                .build()
+
+            // Pause/resume appropriately when another app takes audio focus.
+            setAudioAttributes(musicAudioAttributes, true)
+
+            // Pause when headphones or another audio output is disconnected.
+            setHandleAudioBecomingNoisy(true)
+        }
+
         mediaSession = MediaSession.Builder(this, player).build()
     }
 
