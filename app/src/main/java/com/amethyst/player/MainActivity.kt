@@ -1,7 +1,9 @@
 package com.amethyst.player
 
+import android.content.res.Configuration
 import android.net.Uri
 import android.os.Bundle
+import android.util.Log
 import android.view.Gravity
 import android.widget.Button
 import android.widget.LinearLayout
@@ -12,8 +14,7 @@ import com.amethyst.player.audio.Media3PlaybackEngine
 import com.amethyst.player.audio.PlaybackEngine
 
 /**
- * Minimal diagnostic screen for the first local audio playback tests.
- * The playback engine is retained across configuration changes (such as rotation).
+ * Diagnostic screen. Lifecycle and configuration events are logged to Logcat.
  */
 class MainActivity : ComponentActivity() {
     private var playbackEngine: PlaybackEngine? = null
@@ -29,7 +30,7 @@ class MainActivity : ComponentActivity() {
                     android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
                 )
             } catch (_: SecurityException) {
-                // Some document providers do not support persistable grants.
+                Log.w(TAG, "O provedor não permitiu acesso persistente ao arquivo.")
             }
             playbackEngine?.setMedia(uri)
             status.text = "Arquivo carregado. Toque em Reproduzir."
@@ -38,19 +39,20 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Log.i(TAG, "ACTIVITY onCreate; savedInstanceState=${savedInstanceState != null}")
 
         status = TextView(this).apply {
-            text = "AMETHYST\nSelecione um arquivo de áudio."
+            text = "AMETHYST\nDiagnóstico de rotação ativo. Selecione um áudio."
             textSize = 18f
             gravity = Gravity.CENTER
             setPadding(24, 24, 24, 24)
         }
 
-        // Reuse the existing player after a rotation instead of creating a new one.
         playbackEngine = lastCustomNonConfigurationInstance as? PlaybackEngine
             ?: Media3PlaybackEngine(applicationContext)
 
         playbackEngine?.setEventListener { message ->
+            Log.i(TAG, "PLAYER_EVENT: $message")
             runOnUiThread {
                 if (::status.isInitialized) status.text = message
             }
@@ -63,6 +65,7 @@ class MainActivity : ComponentActivity() {
         val play = Button(this).apply {
             text = "Reproduzir"
             setOnClickListener {
+                Log.i(TAG, "UI: botão Reproduzir")
                 playbackEngine?.play()
                 status.text = "Solicitando reprodução..."
             }
@@ -70,6 +73,7 @@ class MainActivity : ComponentActivity() {
         val pause = Button(this).apply {
             text = "Pausar"
             setOnClickListener {
+                Log.i(TAG, "UI: botão Pausar")
                 playbackEngine?.pause()
                 status.text = "Solicitando pausa..."
             }
@@ -77,6 +81,7 @@ class MainActivity : ComponentActivity() {
         val stop = Button(this).apply {
             text = "Parar"
             setOnClickListener {
+                Log.i(TAG, "UI: botão Parar")
                 playbackEngine?.stop()
                 status.text = "Reprodução parada."
             }
@@ -95,18 +100,40 @@ class MainActivity : ComponentActivity() {
         setContentView(layout)
     }
 
-    /**
-     * Keep the ExoPlayer-backed engine alive when Android recreates this Activity
-     * for a configuration change, including portrait/landscape rotation.
-     */
-    override fun onRetainCustomNonConfigurationInstance(): Any? = playbackEngine
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        val orientation = when (newConfig.orientation) {
+            Configuration.ORIENTATION_LANDSCAPE -> "LANDSCAPE"
+            Configuration.ORIENTATION_PORTRAIT -> "PORTRAIT"
+            else -> "OTHER"
+        }
+        Log.i(TAG, "CONFIGURATION_CHANGED: $orientation")
+        if (::status.isInitialized) status.text = "Rotação detectada: $orientation"
+    }
+
+    override fun onStart() {
+        super.onStart()
+        Log.i(TAG, "ACTIVITY onStart")
+    }
+
+    override fun onStop() {
+        Log.i(TAG, "ACTIVITY onStop")
+        super.onStop()
+    }
+
+    override fun onRetainCustomNonConfigurationInstance(): Any? {
+        Log.i(TAG, "ACTIVITY retaining playback engine")
+        return playbackEngine
+    }
 
     override fun onDestroy() {
-        // Rotation destroys the old Activity, but must not release the retained player.
-        if (!isChangingConfigurations) {
-            playbackEngine?.release()
-        }
+        Log.i(TAG, "ACTIVITY onDestroy; isChangingConfigurations=$isChangingConfigurations")
+        if (!isChangingConfigurations) playbackEngine?.release()
         playbackEngine = null
         super.onDestroy()
+    }
+
+    private companion object {
+        const val TAG = "AMETHYST_DIAG"
     }
 }
