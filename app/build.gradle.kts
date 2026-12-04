@@ -26,5 +26,6 @@ android {
 }
 
 dependencies {
+    implementation("androidx.activity:activity-ktx:1.9.3")
     implementation("androidx.media3:media3-exoplayer:1.5.1")
 }
