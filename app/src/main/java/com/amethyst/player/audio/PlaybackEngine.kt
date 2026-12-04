@@ -8,6 +8,7 @@ import android.net.Uri
  */
 interface PlaybackEngine {
     fun setMedia(uri: Uri)
+    fun setEventListener(listener: (String) -> Unit)
     fun play()
     fun pause()
     fun stop()
